@@ -34,7 +34,27 @@ if ( ! defined( 'IPDF_PROCESS_TIMEOUT' ) ) {
     define( 'IPDF_PROCESS_TIMEOUT', 300 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
 }
 
-require_once plugin_dir_path( __FILE__ ) . '/vendor/autoload.php';
+// vendor/ is git-ignored; without it nothing below can load, so show a notice instead of a fatal error.
+if ( ! file_exists( plugin_dir_path( __FILE__ ) . 'vendor/autoload.php' ) ) {
+    add_action(
+        'admin_notices',
+        static function () {
+            printf(
+                '<div class="notice notice-error"><p>%s</p></div>',
+                wp_kses_post(
+                    sprintf(
+                        /* translators: %s: command to run in the plugin directory. */
+                        __( 'iLovePDF: the Composer dependencies are missing. Run %s in the plugin directory.', 'ilove-pdf' ),
+                        '<code>composer install</code>'
+                    )
+                )
+            );
+        }
+    );
+    return;
+}
+
+require_once plugin_dir_path( __FILE__ ) . 'vendor/autoload.php';
 
 use Ilove_Pdf_WP\Activator;
 use Ilove_Pdf_WP\Deactivator;
