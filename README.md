@@ -59,6 +59,8 @@ npm ci             # installs JS dependencies from the committed lockfile
 npm run build      # compiles assets with webpack (output goes to assets/build/)
 ```
 
+If you activate the plugin before running `npm run build`, WordPress shows an error notice asking you to build the assets. This is expected: `assets/build/` is generated, not committed.
+
 ## Build & Release
 
 **`assets/build/` and `vendor/` are NOT committed to the repository.** CI builds them from the committed lockfiles and ships exactly that artifact — what is tested is what ships.

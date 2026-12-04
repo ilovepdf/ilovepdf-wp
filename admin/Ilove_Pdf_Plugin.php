@@ -159,6 +159,22 @@ class Ilove_Pdf_Plugin {
 	}
 
 	/**
+	 * Shows an actionable notice when the compiled assets have not been built yet.
+	 *
+	 * @since 3.1.0
+	 */
+	public function render_missing_build_notice() {
+		Admin_Notice::render(
+			sprintf(
+				/* translators: %s: command to run in the plugin directory. */
+				__( 'iLovePDF: the build assets are missing. Run %s in the plugin directory.', 'ilove-pdf' ),
+				'<code>npm ci &amp;&amp; npm run build</code>'
+			),
+			'error'
+		);
+	}
+
+	/**
 	 * Register the stylesheets/scripts for the admin area.
 	 *
 	 * @since 3.0.0
@@ -167,7 +183,15 @@ class Ilove_Pdf_Plugin {
 
 		global $pagenow, $hook_suffix;
 
-		$asset_file   = include plugin_dir_path( __DIR__ ) . 'assets/build/main.min.asset.php';
+		$asset_path = plugin_dir_path( __DIR__ ) . 'assets/build/main.min.asset.php';
+
+		// Build output is git-ignored; a fresh clone must run `npm run build` before the assets can load.
+		if ( ! file_exists( $asset_path ) ) {
+			add_action( 'admin_notices', array( $this, 'render_missing_build_notice' ) );
+			return;
+		}
+
+		$asset_file   = include $asset_path;
 		$css_key_name = $this->plugin_name . '-css';
 		$js_key_name  = $this->plugin_name . '-js';
 		$logo_url     = File_System::get_assets_url( 'img/logo_ilovepdf.svg' );
