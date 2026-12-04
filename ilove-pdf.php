@@ -44,7 +44,7 @@ if ( ! file_exists( plugin_dir_path( __FILE__ ) . 'vendor/autoload.php' ) ) {
                 wp_kses_post(
                     sprintf(
                         /* translators: %s: command to run in the plugin directory. */
-                        __( 'iLovePDF: the Composer dependencies are missing. Run %s in the plugin directory.', 'ilove-pdf' ),
+                        __( 'iLovePDF: the Composer dependencies are missing. Run %s in the plugin directory, then deactivate and reactivate the plugin.', 'ilove-pdf' ),
                         '<code>composer install</code>'
                     )
                 )
