@@ -2,7 +2,7 @@
     "name": "ilovepdf/ilovepdf-wp",
     "description": "Compress and watermark your PDFs directly in WordPress. Save space, speed up loading, and protect your content all without leaving your site.",
     "type": "wordpress-plugin",
-    "version": "1.0.0",
+    "version": "3.1.0",
     "homepage": "https://ilovepdf.com/",
     "license": "GPL-2.0-or-later",
     "authors": [
@@ -12,18 +12,22 @@
         }
     ],
     "require": {
-        "php": "^8.2",
+        "php": ">=8.3",
         "ilovepdf/ilovepdf-php": "^1.2"
     },
     "require-dev": {
         "phpstan/phpstan": "^2.1",
         "szepeviktor/phpstan-wordpress": "^2.0",
         "phpstan/extension-installer": "^1.4",
-        "wp-coding-standards/wpcs": "^3.3"
+        "wp-coding-standards/wpcs": "^3.3",
+        "phpcompatibility/php-compatibility": "^9.3",
+        "phpcompatibility/phpcompatibility-wp": "^2.1"
     },
     "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true,
         "platform": {
-            "php": "8.2"
+            "php": "8.4"
         },
         "allow-plugins": {
             "phpstan/extension-installer": true,

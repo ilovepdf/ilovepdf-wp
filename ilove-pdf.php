@@ -10,9 +10,9 @@
  * Plugin Name:       iLovePDF
  * Plugin URI:        https://iloveapi.com/
  * Description:       Compress and watermark your PDFs directly in WordPress. Save space, speed up loading, and protect your content all without leaving your site.
- * Version:           3.0.6
+ * Version:           3.1.0
  * Requires at least: 6.1
- * Requires PHP:      8.2
+ * Requires PHP:      8.3
  * Author:            iLovePDF
  * Author URI:        https://ilovepdf.com/
  * License:           GPL-2.0+
@@ -30,7 +30,31 @@ if ( ini_get( 'max_execution_time' ) < 300 ) {
     set_time_limit( 300 );
 }
 
-require_once plugin_dir_path( __FILE__ ) . '/vendor/autoload.php';
+if ( ! defined( 'IPDF_PROCESS_TIMEOUT' ) ) {
+    define( 'IPDF_PROCESS_TIMEOUT', 300 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
+}
+
+// vendor/ is git-ignored; without it nothing below can load, so show a notice instead of a fatal error.
+if ( ! file_exists( plugin_dir_path( __FILE__ ) . 'vendor/autoload.php' ) ) {
+    add_action(
+        'admin_notices',
+        static function () {
+            printf(
+                '<div class="notice notice-error"><p>%s</p></div>',
+                wp_kses_post(
+                    sprintf(
+                        /* translators: %s: command to run in the plugin directory. */
+                        __( 'iLovePDF: the Composer dependencies are missing. Run %s in the plugin directory, then deactivate and reactivate the plugin.', 'ilove-pdf' ),
+                        '<code>composer install</code>'
+                    )
+                )
+            );
+        }
+    );
+    return;
+}
+
+require_once plugin_dir_path( __FILE__ ) . 'vendor/autoload.php';
 
 use Ilove_Pdf_WP\Activator;
 use Ilove_Pdf_WP\Deactivator;
@@ -40,4 +64,4 @@ register_activation_hook( __FILE__, array( Activator::class, 'activate' ) );
 
 register_deactivation_hook( __FILE__, array( Deactivator::class, 'deactivate' ) );
 
-new Ilove_Pdf_Plugin( '3.0.6', plugin_basename( __FILE__ ) );
+new Ilove_Pdf_Plugin( '3.1.0', plugin_basename( __FILE__ ) );
