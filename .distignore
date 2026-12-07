@@ -14,6 +14,8 @@ phpstan.neon
 phpcs.xml
 webpack.config.js
 eslint.config.js
+.prettierrc
+.prettierignore
 *.log
 *.zip
 
