@@ -37,7 +37,7 @@ jobs:
         run: composer install --prefer-dist --no-interaction
 
       - name: Run PHPStan
-        run: vendor/bin/phpstan analyse --no-progress --error-format=github
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=-1 --error-format=github
 
   coding-standards:
     runs-on: ubuntu-latest
@@ -163,3 +163,44 @@ jobs:
       # Audit ALL deps incl. devDependencies on purpose: this plugin ships NO runtime JS; its package.json is build tooling (@wordpress/scripts/webpack) that compiles the assets shipped to WordPress.org, so the build chain IS the production supply-chain surface. Do NOT add --omit=dev here — it would audit nothing and silently disable this gate.
       - name: Audit npm dependencies for high/critical vulnerabilities
         run: npm audit --audit-level=high
+
+  package-check:
+    # Builds the exact release package the deploy would ship and fails the PR if it
+    # is broken (missing vendor/assets, dev files or dev packages leaking in, PHP errors).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build JS/CSS assets
+        run: npm run build
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@accd6127cb78bee3e8082180cb391013d204ef9f # 2.37.0
+        with:
+          php-version: '8.4'
+
+      # Same command as the deploy job in main.yml — keep the two in sync.
+      - name: Install Composer production dependencies
+        run: composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-scripts
+
+      - name: Build and verify release package
+        run: node .github/scripts/build-package.mjs
+
+      - name: Upload package for manual testing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ilovepdf-package
+          path: dist/ilovepdf.zip
+          retention-days: 7
+          if-no-files-found: error

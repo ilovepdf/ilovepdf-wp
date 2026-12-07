@@ -7,7 +7,9 @@
     "start": "wp-scripts start",
     "build": "wp-scripts build",
     "lint": "npx eslint --exit-on-fatal-error ./ & npx eslint --exit-on-fatal-error ./ > eslint.report.log",
-    "prettier": "prettier --write ./dev"
+    "prettier": "prettier --write ./dev",
+    "package:local": "node .github/scripts/package-local.mjs",
+    "i18n:pot": "npm run build && node .github/scripts/make-pot.mjs"
   },
   "author": "ilovepdf",
   "license": "ISC",
