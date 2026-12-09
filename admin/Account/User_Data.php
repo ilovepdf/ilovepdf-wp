@@ -275,7 +275,7 @@ class User_Data {
             $wordpress_id = DB_Handler::get_option( 'ilovepdf_wordpress_id' );
 
             $response = wp_remote_get(
-                User_Auth::$ilove_api_url . '/' . $user_id,
+                add_query_arg( 'v', ILOVE_PDF_API_CLIENT_VERSION, User_Auth::$ilove_api_url . '/' . $user_id ),
                 array(
                     'headers' => array( 'Authorization' => 'Bearer ' . $user_token ),
                 )
@@ -417,7 +417,7 @@ class User_Data {
         $user_token = self::get_settings( self::get_db_user_token_key(), '' );
 
         $response = wp_remote_get(
-            User_Auth::$ilove_api_url . '/' . $user_id,
+            add_query_arg( 'v', ILOVE_PDF_API_CLIENT_VERSION, User_Auth::$ilove_api_url . '/' . $user_id ),
             array(
                 'headers' => array( 'Authorization' => 'Bearer ' . $user_token ),
             )

@@ -119,6 +119,7 @@ class User_Auth {
                     'email'        => sanitize_email( wp_unslash( $_POST[ $field_email ] ) ),
                     'new_password' => $_POST[ $field_password ], // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,
                     'wordpress_id' => $wordpress_id,
+                    'v'            => ILOVE_PDF_API_CLIENT_VERSION,
                 ),
             )
         );
@@ -230,6 +231,7 @@ class User_Auth {
                     'email'        => sanitize_email( wp_unslash( $_POST[ $field_email ] ) ),
                     'password'     => $_POST[ $field_password ], // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.Security.ValidatedSanitizedInput.MissingUnslash
                     'wordpress_id' => $wordpress_id,
+                    'v'            => ILOVE_PDF_API_CLIENT_VERSION,
                 ),
             )
         );
