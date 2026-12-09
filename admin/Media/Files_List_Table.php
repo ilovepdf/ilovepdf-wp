@@ -69,15 +69,32 @@ class Files_List_Table extends WP_List_Table {
         $this->get_bulk_actions();
         $this->process_bulk_action();
 
-        $order = 'ORDER BY post_date DESC';
+        $orderby_whitelist = array(
+            'file'        => 'post_title',
+            'post_author' => 'post_author',
+            'post_date'   => 'post_date',
+        );
 
-        if ( isset( $_GET['orderby'] ) && isset( $_GET['order'] ) ) {//phpcs:ignore
-            $order = 'ORDER BY ' . sanitize_text_field( wp_unslash( $_GET['orderby'] ) ) . ' ' . sanitize_text_field( wp_unslash( $_GET['order'] ) );//phpcs:ignore
+        $orderby_column = 'post_date';
+        $order_dir      = 'DESC';
 
-            if ( 'file' === $_GET['orderby'] ) {//phpcs:ignore
-                $order = 'ORDER BY post_title ' . sanitize_text_field( wp_unslash( $_GET['order'] ) );//phpcs:ignore
+        if ( isset( $_GET['orderby'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            $requested_orderby = sanitize_text_field( wp_unslash( $_GET['orderby'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+            if ( isset( $orderby_whitelist[ $requested_orderby ] ) ) {
+                $orderby_column = $orderby_whitelist[ $requested_orderby ];
             }
         }
+
+        if ( isset( $_GET['order'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            $requested_order = strtoupper( sanitize_text_field( wp_unslash( $_GET['order'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+            if ( 'ASC' === $requested_order ) {
+                $order_dir = 'ASC';
+            }
+        }
+
+        $order = 'ORDER BY ' . $orderby_column . ' ' . $order_dir;
 
         $db_results = $wpdb->get_results(// phpcs:ignore WordPress.DB.DirectDatabaseQuery
             $wpdb->prepare(
