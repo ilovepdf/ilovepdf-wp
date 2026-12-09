@@ -69,21 +69,32 @@ class Files_List_Table extends WP_List_Table {
         $this->get_bulk_actions();
         $this->process_bulk_action();
 
-        $order = 'ORDER BY post_date DESC';
+        $orderby_whitelist = array(
+            'file'        => 'post_title',
+            'post_author' => 'post_author',
+            'post_date'   => 'post_date',
+        );
 
-        // Allowlist orderby against the actual sortable columns; map 'file' to its DB column.
-        $allowed_orderby = array( 'file', 'post_author', 'post_date' );
-        $orderby_req     = isset( $_GET['orderby'] ) ? sanitize_text_field( wp_unslash( $_GET['orderby'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $orderby         = in_array( $orderby_req, $allowed_orderby, true ) ? $orderby_req : '';
-        $sort_direction  = ( isset( $_GET['order'] ) && 'ASC' === strtoupper( sanitize_text_field( wp_unslash( $_GET['order'] ) ) ) ) ? 'ASC' : 'DESC'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $orderby_column = 'post_date';
+        $order_dir      = 'DESC';
 
-        if ( $orderby ) {
-            if ( 'file' === $orderby ) {
-                $order = 'ORDER BY post_title ' . $sort_direction;
-            } else {
-                $order = 'ORDER BY ' . $orderby . ' ' . $sort_direction;
+        if ( isset( $_GET['orderby'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            $requested_orderby = sanitize_text_field( wp_unslash( $_GET['orderby'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+            if ( isset( $orderby_whitelist[ $requested_orderby ] ) ) {
+                $orderby_column = $orderby_whitelist[ $requested_orderby ];
             }
         }
+
+        if ( isset( $_GET['order'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            $requested_order = strtoupper( sanitize_text_field( wp_unslash( $_GET['order'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+            if ( 'ASC' === $requested_order ) {
+                $order_dir = 'ASC';
+            }
+        }
+
+        $order = 'ORDER BY ' . $orderby_column . ' ' . $order_dir;
 
         $db_results = $wpdb->get_results(// phpcs:ignore WordPress.DB.DirectDatabaseQuery
             $wpdb->prepare(

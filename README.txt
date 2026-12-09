@@ -91,6 +91,10 @@ Improved
 * Added PHPCompatibility and PHPCompatibilityWP rulesets to the coding standards.
 * Updated the iLovePDF PHP library and HTTP/JWT dependencies.
 
+= 3.0.7 =
+Security
+* Fixed a SQL injection vulnerability in the Media Library list table sorting (orderby/order parameters).
+
 = 3.0.6 =
 Fixed
 * Updated library compatibility with PHP ^8.2
