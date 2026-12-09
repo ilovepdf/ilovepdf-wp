@@ -14,7 +14,7 @@ index 4d17cb9..75314e0 100644
 +    /**
 +     * Sets the client identifier sent as the "v" parameter on every request.
 +     *
-+     * @param string|null $clientVersion e.g. 'wp.v3.1.0'. Null restores the SDK default.
++     * @param string|null $clientVersion e.g. 'ilovepdf-wp.3.1.0'. Null restores the SDK default.
 +     */
 +    public static function setClientVersion(?string $clientVersion): void
 +    {

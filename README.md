@@ -89,9 +89,9 @@ git add composer.lock
 
 ### Plugin version sent to the iLovePDF API
 
-Every request to the iLovePDF API carries a `v` parameter that identifies the client, e.g. `wp.v3.1.0`. It follows the same convention as other iLovePDF integrations (the OpenAI app sends `oai.vX.Y.Z`), so the API can tell which plugin version is calling.
+Every request to the iLovePDF API carries a `v` parameter that identifies the client as `<plugin-slug>.<plugin-version>`, e.g. `ilovepdf-wp.3.1.0`. It reflects the version of **this plugin** (not of the `ilovepdf-php` SDK) and names the project explicitly, so the API can tell which plugin and version is calling. The sibling plugins use the same format with their own slug (`iloveimg-wp-compress.X.Y.Z`, `iloveimg-wp-watermark.X.Y.Z`).
 
-- The value is built in `ilove-pdf.php` from the `ILOVE_PDF_VERSION` constant (`ILOVE_PDF_API_CLIENT_VERSION = 'wp.v' . ILOVE_PDF_VERSION`).
+- The value is built in `ilove-pdf.php` from the `ILOVE_PDF_VERSION` constant (`ILOVE_PDF_API_CLIENT_VERSION = 'ilovepdf-wp.' . ILOVE_PDF_VERSION`).
 - Direct calls to `api.ilovepdf.com/v1/user` (`admin/Account/User_Auth.php`, `admin/Account/User_Data.php`) add `v` themselves.
 - Calls made through the `ilovepdf/ilovepdf-php` SDK (compress and watermark tasks) use `Ilovepdf::setClientVersion()`. **This method is not in the upstream SDK**: the SDK hardcodes `v` as `php.X.Y.Z`. It is added by `patches/ilovepdf-php-client-version.patch`, which [`cweagans/composer-patches`](https://github.com/cweagans/composer-patches) applies on every `composer install` (local and CI). `composer-exit-on-patch-failure` is on, so a build fails if the patch stops applying.
 

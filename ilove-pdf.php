@@ -37,8 +37,9 @@ if ( ! defined( 'IPDF_PROCESS_TIMEOUT' ) ) {
 // Keep in sync with the "Version" header above and "Stable tag" in README.txt.
 define( 'ILOVE_PDF_VERSION', '3.1.0' );
 
-// Identifies this plugin to the iLovePDF API through the "v" request parameter.
-define( 'ILOVE_PDF_API_CLIENT_VERSION', 'wp.v' . ILOVE_PDF_VERSION );
+// Identifies this plugin to the iLovePDF API through the "v" request parameter, as "<plugin-slug>.<version>"
+// (e.g. "ilovepdf-wp.3.1.0"), so the API knows which project and plugin version is calling — not the SDK version.
+define( 'ILOVE_PDF_API_CLIENT_VERSION', 'ilovepdf-wp.' . ILOVE_PDF_VERSION );
 
 // vendor/ is git-ignored; without it nothing below can load, so show a notice instead of a fatal error.
 if ( ! file_exists( plugin_dir_path( __FILE__ ) . 'vendor/autoload.php' ) ) {
