@@ -1,0 +1,27 @@
+/.github
+/dev
+/node_modules
+/tests
+/patches
+.distignore
+.gitignore
+.gitattributes
+composer.json
+composer.lock
+package.json
+package-lock.json
+.npmrc
+phpstan.neon
+phpcs.xml
+webpack.config.js
+eslint.config.js
+.prettierrc
+.prettierignore
+*.log
+*.zip
+
+# Environment / secrets
+.env
+.env*
+
+assets/**/*.map

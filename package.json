@@ -1,21 +1,26 @@
 {
   "name": "@ilovepdf/ilovepdf-wp",
-  "version": "2.0.0",
+  "version": "3.1.0",
   "description": "Compress your PDF files and Stamp Images or text into PDF files. This is the Official iLovePDF plugin for WordPress. You can optimize all your PDF and stamp them automatically as you do in ilovepdf.com.",
   "main": "index.js",
   "scripts": {
     "start": "wp-scripts start",
     "build": "wp-scripts build",
     "lint": "npx eslint --exit-on-fatal-error ./ & npx eslint --exit-on-fatal-error ./ > eslint.report.log",
-    "prettier": "prettier --write ./dev"
+    "prettier": "prettier --write ./dev",
+    "package:local": "node .github/scripts/package-local.mjs",
+    "i18n:pot": "npm run build && node .github/scripts/make-pot.mjs"
   },
   "author": "ilovepdf",
   "license": "ISC",
   "devDependencies": {
     "@wordpress/i18n": "^6.4",
-    "@wordpress/scripts": "^30.24",
+    "@wordpress/scripts": "^37.2",
     "eslint": "^9.35",
     "eslint-config-prettier": "^10.1",
     "prettier": "^3.6"
+  },
+  "overrides": {
+    "serialize-javascript": "^7.1.4"
   }
 }

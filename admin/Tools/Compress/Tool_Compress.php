@@ -67,9 +67,18 @@ class Tool_Compress {
      */
     public function __construct() {
         add_action( 'wp_ajax_ilovepdf_action_compress', array( $this, 'handler_compress_action' ) );
+        add_action( 'wp_ajax_ilovepdf_status_compress', array( $this, 'handler_status_compress' ) );
         add_filter( 'bulk_actions-upload', array( $this, 'add_bulk_action' ) );
         add_filter( 'handle_bulk_actions-upload', array( $this, 'handle_bulk_action' ), 10, 3 );
         add_action( 'add_attachment', array( $this, 'handle_auto_compress' ) );
+        add_action( 'load-upload.php', array( $this, 'reset_stale_rows' ) );
+        add_action( 'load-toplevel_page_ilovepdf-admin-page', array( $this, 'reset_stale_rows' ) );
+        add_action( 'load-ilovepdf_page_ipdf-compress-admin-page', array( $this, 'reset_stale_rows' ) );
+        add_action( 'load-ilovepdf_page_ipdf-watermark-admin-page', array( $this, 'reset_stale_rows' ) );
+        // Submenu pages under upload.php fire load-{page_hook}, not load-upload.php.
+        add_action( 'load-media_page_ipdf-media-optimization', array( $this, 'reset_stale_rows' ) );
+        // CHANGE-A: invalidate cached statistics whenever a new attachment is uploaded.
+        Statistics::register_hooks();
     }
 
     /**
@@ -102,16 +111,10 @@ class Tool_Compress {
      */
 	public function handler_compress_action() {
 
-		if ( ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'ilovepdf_action_compress' ) ) {
-            wp_send_json_error( _x( 'Couldn\'t complete the request. Please refresh and try again.', 'Error message, invalid nonce code.', 'ilove-pdf' ), 401 );
-        }
-
-        if ( ! isset( $_POST['post_id'] ) ) {
-            wp_send_json_error( __( 'Could not process the request. Missing file ID.', 'ilove-pdf' ), 400 );
-        }
+        $post_id = $this->verify_request_or_die( 'ilovepdf_action_compress' );
 
         try {
-            $compress_process = $this->compress_process( (int) $_POST['post_id'] );
+            $compress_process = $this->compress_process( $post_id );
 
             wp_send_json_success(
                 $compress_process,
@@ -131,6 +134,72 @@ class Tool_Compress {
 	}
 
     /**
+     * Handle the read-only AJAX status check for a compress job.
+     *
+     * Performs the same nonce, capability and ID checks as handler_compress_action.
+     * Calls resolve_status() — a per-attachment stale check — and responds:
+     *   • HTTP 202 (in_process)   → job still in flight; client should keep polling.
+     *   • wp_send_json_success    → terminal success; data reconstructed from stored meta.
+     *   • wp_send_json_error      → terminal failure or never-processed.
+     *
+     * This handler MUST NOT call compress_process() or any pipeline step.
+     *
+     * @since 3.0.0
+     * @return void
+     */
+    public function handler_status_compress() {
+
+        $post_id = $this->verify_request_or_die( 'ilovepdf_action_compress' );
+
+        $status = $this->resolve_status( $post_id, $this->db_key_status );
+
+        if ( 'in_process' === $status ) {
+            // HTTP 202: job is still in flight — client must keep polling.
+            // We use wp_send_json (not http_response_code + wp_die) because WP's
+            // _ajax_wp_die_handler silently rewrites a bare 500 to a 200 empty body.
+            wp_send_json( array( 'status' => 'in_process' ), 202 );
+        }
+
+        if ( 'ready' === $status ) {
+            $process_data    = get_post_meta( $post_id, $this->db_key_process, true );
+            $original_size   = is_array( $process_data ) && isset( $process_data['original_size'] ) ? (int) $process_data['original_size'] : 0;
+            $compressed_size = is_array( $process_data ) && isset( $process_data['compressed_size'] ) ? (int) $process_data['compressed_size'] : 0;
+
+            $message = sprintf(
+                /* translators: %1$s The file name */
+                _x( 'File compressed successfully: %1$s', 'Compress PDF: Success message.', 'ilove-pdf' ),
+                basename( (string) get_attached_file( $post_id ) ),
+            );
+
+            wp_send_json_success(
+                array(
+                    'error'       => false,
+                    'type_notice' => 'success',
+                    'message'     => $message,
+                    'data'        => array(
+                        'percentage'        => self::get_compressed_reabable_percentage( $original_size, $compressed_size ),
+                        'files_processed'   => Statistics::get_files_processed(),
+                        'average_reduction' => Statistics::get_average_reduction(),
+                        'space_saved'       => Statistics::get_space_saved(),
+                        'total_resume'      => Statistics::get_resume(),
+                        'backup'            => true,
+                        'original_size'     => size_format( $original_size, 2 ),
+                        'compressed_size'   => size_format( $compressed_size, 2 ),
+                    ),
+                )
+            );
+        }
+
+        // Status is 'error', '' (never-processed), or any unexpected value — terminal failure.
+        wp_send_json_error(
+            array(
+                'status'  => 'error',
+                'message' => __( 'The file could not be compressed. Please try again.', 'ilove-pdf' ),
+            )
+        );
+    }
+
+    /**
      * Compress PDF File.
      *
      * @since    1.0.0
@@ -140,6 +209,11 @@ class Tool_Compress {
      * @throws   AuthException If the API keys are not set.
      */
 	public function compress_process( $post_id ) {
+        // Guarantee the job always runs to a terminal status even if the client disconnects
+        // mid-request (e.g. a proxy timeout). Covers both the AJAX path and the add_attachment
+        // auto-process hook since this is the shared choke point for both.
+        ignore_user_abort( true );
+
         $options   = Compress_Settings::get_compress_settings();
         $file_name = basename( get_attached_file( $post_id ) );
 
@@ -417,8 +491,10 @@ class Tool_Compress {
     /**
      * Handle the bulk action for compressing PDF files.
      *
-     * This method processes the selected files for compression and redirects to the media library.
-     * It sets a transient with success and error messages for the bulk action.
+     * Processing is now browser-driven via sequential per-file AJAX requests.
+     * This server-side handler is reached only when JavaScript did not intercept
+     * the form submit (e.g. JS disabled). It informs the user and returns without
+     * processing, ensuring the old memory-exhausting synchronous foreach never runs.
      *
      * @since 3.0.0
      * @param string $redirect_to The URL to redirect to after processing.
@@ -426,34 +502,35 @@ class Tool_Compress {
      * @param array  $post_ids The IDs of the selected posts/files.
      * @return string Redirect URL.
      */
-    public function handle_bulk_action( $redirect_to, $doaction, $post_ids ) {
+    public function handle_bulk_action( $redirect_to, $doaction, $post_ids ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
 
         if ( 'ilovepdf_compress' !== $doaction ) {
             return $redirect_to;
         }
 
-        if ( empty( $post_ids ) ) {
-            return $redirect_to;
-        }
+        // Processing is browser-driven (sequential per-file AJAX). This server path is reached
+        // only when JS did not intercept the submit (e.g. JS disabled) — never run the old
+        // all-at-once foreach, which is what exhausted memory. Inform the user instead.
+        Admin_Notice::add_notice(
+            __( 'Bulk PDF processing requires JavaScript. Please enable it and try again.', 'ilove-pdf' ),
+            'warning'
+        );
 
-        foreach ( $post_ids as $id ) {
-            try {
-                $process = $this->compress_process( $id );
+        return $redirect_to;
+    }
 
-                Admin_Notice::add_notice(
-                    $process['message'],
-                    $process['type_notice'] ?? 'success',
-                );
-            } catch ( Exception $e ) {
-                Admin_Notice::add_notice(
-                    $e->getMessage(),
-                    'error',
-                );
-            }
-        }
-
-        wp_safe_redirect( $redirect_to );
-        exit;
+    /**
+     * Reset any orphaned 'in_process' compress rows on eligible admin page loads.
+     *
+     * Delegates to Status_Process::reset_stale_in_process() with the compress status key.
+     * Hooked on load-upload.php, the three plugin admin page-load actions and the media
+     * optimization page so the sweep runs only on screens where the compress column appears,
+     * never on every admin request.
+     *
+     * @since 3.0.0
+     */
+    public function reset_stale_rows() {
+        $this->reset_stale_in_process( $this->db_key_status );
     }
 
     /**

@@ -2,7 +2,7 @@
     "name": "ilovepdf/ilovepdf-wp",
     "description": "Compress and watermark your PDFs directly in WordPress. Save space, speed up loading, and protect your content all without leaving your site.",
     "type": "wordpress-plugin",
-    "version": "1.0.0",
+    "version": "3.1.0",
     "homepage": "https://ilovepdf.com/",
     "license": "GPL-2.0-or-later",
     "authors": [
@@ -12,22 +12,36 @@
         }
     ],
     "require": {
-        "php": "^8.2",
+        "php": ">=8.3",
+        "cweagans/composer-patches": "^1.7",
         "ilovepdf/ilovepdf-php": "^1.2"
     },
     "require-dev": {
         "phpstan/phpstan": "^2.1",
         "szepeviktor/phpstan-wordpress": "^2.0",
         "phpstan/extension-installer": "^1.4",
-        "wp-coding-standards/wpcs": "^3.3"
+        "wp-coding-standards/wpcs": "^3.3",
+        "phpcompatibility/php-compatibility": "^9.3",
+        "phpcompatibility/phpcompatibility-wp": "^2.1"
     },
     "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true,
         "platform": {
-            "php": "8.2"
+            "php": "8.4"
         },
         "allow-plugins": {
+            "cweagans/composer-patches": true,
             "phpstan/extension-installer": true,
             "dealerdirect/phpcodesniffer-composer-installer": true
+        }
+    },
+    "extra": {
+        "composer-exit-on-patch-failure": true,
+        "patches": {
+            "ilovepdf/ilovepdf-php": {
+                "Send the plugin version as the API 'v' parameter (configurable client version)": "patches/ilovepdf-php-client-version.patch"
+            }
         }
     },
     "scripts": {
@@ -35,8 +49,7 @@
         "phpcs": "phpcs -s --ignore=*/node_modules/*,*/vendor/*,*/.github/*,*/assets/*,*/dev/* --report-file=./codesniffer-report-ilovepdf.log ./",
         "phpcbf": "phpcbf --ignore=node_modules/,vendor/,assets/,dev/,.github/ ./",
         "autoload-dev": "composer dump-autoload",
-        "autoload-prod": "composer dump-autoload --no-dev",
-        "pot": "wp i18n make-pot . languages/ilove-pdf.pot --exclude=dev --include=*.php,assets/*js --headers='{\"Report-Msgid-Bugs-To\":\"https://wordpress.org/support/plugin/ilovepdf\",\"POT-Creation-Date\":\"2025-02-10T12:04:09+00:00\", \"PO-Revision-Date\":\"$(date -u +%Y-%m-%dT%H:%M:%S%z)\", \"Last-Translator\":\"ilovepdf <info@ilovepdf.com>\", \"Language-Team\":\"ilovepdf <info@ilovepdf.com>\"}'"
+        "autoload-prod": "composer dump-autoload --no-dev"
     },
     "autoload": {
         "psr-4": {
