@@ -13,6 +13,7 @@
     ],
     "require": {
         "php": ">=8.3",
+        "cweagans/composer-patches": "^1.7",
         "ilovepdf/ilovepdf-php": "^1.2"
     },
     "require-dev": {
@@ -30,8 +31,17 @@
             "php": "8.4"
         },
         "allow-plugins": {
+            "cweagans/composer-patches": true,
             "phpstan/extension-installer": true,
             "dealerdirect/phpcodesniffer-composer-installer": true
+        }
+    },
+    "extra": {
+        "composer-exit-on-patch-failure": true,
+        "patches": {
+            "ilovepdf/ilovepdf-php": {
+                "Send the plugin version as the API 'v' parameter (configurable client version)": "patches/ilovepdf-php-client-version.patch"
+            }
         }
     },
     "scripts": {

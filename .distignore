@@ -2,6 +2,7 @@
 /dev
 /node_modules
 /tests
+/patches
 .distignore
 .gitignore
 .gitattributes

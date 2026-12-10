@@ -34,6 +34,13 @@ if ( ! defined( 'IPDF_PROCESS_TIMEOUT' ) ) {
     define( 'IPDF_PROCESS_TIMEOUT', 300 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
 }
 
+// Keep in sync with the "Version" header above and "Stable tag" in README.txt.
+define( 'ILOVE_PDF_VERSION', '3.1.0' );
+
+// Identifies this plugin to the iLovePDF API through the "v" request parameter, as "<plugin-slug>.<version>"
+// (e.g. "ilovepdf-wp.3.1.0"), so the API knows which project and plugin version is calling — not the SDK version.
+define( 'ILOVE_PDF_API_CLIENT_VERSION', 'ilovepdf-wp.' . ILOVE_PDF_VERSION );
+
 // vendor/ is git-ignored; without it nothing below can load, so show a notice instead of a fatal error.
 if ( ! file_exists( plugin_dir_path( __FILE__ ) . 'vendor/autoload.php' ) ) {
     add_action(
@@ -59,9 +66,14 @@ require_once plugin_dir_path( __FILE__ ) . 'vendor/autoload.php';
 use Ilove_Pdf_WP\Activator;
 use Ilove_Pdf_WP\Deactivator;
 use Ilove_Pdf_WP\Ilove_Pdf_Plugin;
+use Ilovepdf\Ilovepdf;
+
+// setClientVersion() is not in the upstream SDK: it comes from
+// patches/ilovepdf-php-client-version.patch, applied by cweagans/composer-patches on install.
+Ilovepdf::setClientVersion( ILOVE_PDF_API_CLIENT_VERSION );
 
 register_activation_hook( __FILE__, array( Activator::class, 'activate' ) );
 
 register_deactivation_hook( __FILE__, array( Deactivator::class, 'deactivate' ) );
 
-new Ilove_Pdf_Plugin( '3.1.0', plugin_basename( __FILE__ ) );
+new Ilove_Pdf_Plugin( ILOVE_PDF_VERSION, plugin_basename( __FILE__ ) );
