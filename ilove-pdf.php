@@ -66,11 +66,13 @@ require_once plugin_dir_path( __FILE__ ) . 'vendor/autoload.php';
 use Ilove_Pdf_WP\Activator;
 use Ilove_Pdf_WP\Deactivator;
 use Ilove_Pdf_WP\Ilove_Pdf_Plugin;
-use Ilovepdf\Ilovepdf;
 
-// setClientVersion() is not in the upstream SDK: it comes from
-// patches/ilovepdf-php-client-version.patch, applied by cweagans/composer-patches on install.
-Ilovepdf::setClientVersion( ILOVE_PDF_API_CLIENT_VERSION );
+// The SDK processing pipeline (start/upload/process/download) must keep the SDK-native "v".
+// Branding "v" on a processing task makes the iLovePDF API accept start/upload/process (200)
+// but then refuse the final download ("We can't serve the download"), so we deliberately do
+// NOT call Ilovepdf::setClientVersion() here. The plugin version is still reported as
+// "v" = ILOVE_PDF_API_CLIENT_VERSION on the register/login/account requests (see User_Auth and
+// User_Data), which the API does accept.
 
 register_activation_hook( __FILE__, array( Activator::class, 'activate' ) );
 

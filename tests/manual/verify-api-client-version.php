@@ -1,44 +1,31 @@
 <?php
 /**
- * Manual check for IA209875-1549: every request to the iLovePDF API must carry
- * the "v" parameter with ILOVE_PDF_API_CLIENT_VERSION (e.g. "ilovepdf-wp.3.1.0").
+ * Manual check for IA209875-1549: the plugin version "v" (ILOVE_PDF_API_CLIENT_VERSION,
+ * e.g. "ilovepdf-wp.3.1.0") must be sent ONLY where the iLovePDF API accepts it.
+ *
+ * The API accepts a custom "v" on the register / login / account requests, but NOT on the
+ * SDK processing pipeline: branding "v" on a task is accepted by start/upload/process (200)
+ * and then rejected at download ("We can't serve the download"). So the processing pipeline
+ * must use the SDK-native "v" (Ilovepdf::VERSION, e.g. "php.1.3.0").
  *
  * Usage, from the WordPress root (e.g. Local's "Open site shell"), with the plugin active:
  *
  *     wp eval-file wp-content/plugins/ilovepdf-wp/tests/manual/verify-api-client-version.php
  *
- * It never calls the real API and does not change site data:
- * - SDK task: the SDK start server is pointed to a throwaway PHP built-in server on 127.0.0.1
- *   that records the request. This same file acts as that server's router.
- * - Register, login and account data: a pre_http_request filter records the outgoing request
- *   and aborts it, before the plugin stores anything or redirects.
+ * SDK task check: makes a REAL round-trip to api.ilovepdf.com. It runs a full compress
+ * lifecycle (start -> upload -> process -> download) on a generated blank 1-page PDF using
+ * the logged-in account's project keys, forcing the SDK-native "v" for the whole task, and
+ * asserts the real download succeeds. This CONSUMES ONE compress task from the account's
+ * quota. Nothing is written to the Media Library: the sample PDF is a temp file and the
+ * processed result is read in memory via blob().
+ *
+ * Register, login and account data: a pre_http_request filter records the outgoing request and
+ * aborts it before the plugin stores anything or redirects, so these do NOT hit the real API.
  *
  * Exits with code 1 if any check fails.
  *
  * @package Ilove_Pdf_WP
  */
-
-// Router mode: running inside the PHP built-in server started by the checks below.
-if ( 'cli-server' === PHP_SAPI ) {
-    $ilove_pdf_log = getenv( 'ILOVE_PDF_VERIFY_LOG' );
-
-    if ( $ilove_pdf_log ) {
-        $ilove_pdf_entry = array(
-            'uri'  => $_SERVER['REQUEST_URI'] ?? '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-            'body' => (string) file_get_contents( 'php://input' ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-        );
-        file_put_contents( $ilove_pdf_log, json_encode( $ilove_pdf_entry ) . "\n", FILE_APPEND ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-    }
-
-    header( 'Content-Type: application/json' );
-    echo json_encode( // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
-        array(
-            'server' => '127.0.0.1',
-            'task'   => 'verify-task',
-        )
-    );
-    return;
-}
 
 if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
     exit( 'Run this file with: wp eval-file <path>' . PHP_EOL );
@@ -123,63 +110,96 @@ function ilove_pdf_verify_capture_user_api_request( callable $action ) {
 }
 
 /**
- * Sends an SDK task start request to a local recording server and returns the "v" it carried.
+ * Writes a valid blank 1-page PDF to the given path, with a correct xref table.
  *
- * @return string|null The "v" value, or null if the request was not recorded.
+ * @param string $path Destination file path.
  */
-function ilove_pdf_verify_sdk_start_request() {
-    $log  = (string) tempnam( get_temp_dir(), 'ilove-pdf-verify' );
-    $port = wp_rand( 20000, 40000 );
-
-    $server = proc_open(
-        array( PHP_BINARY, '-S', '127.0.0.1:' . $port, __FILE__ ),
-        array(
-            1 => array( 'file', '/dev/null', 'w' ),
-            2 => array( 'file', '/dev/null', 'w' ),
-        ),
-        $pipes,
-        null,
-        array( 'ILOVE_PDF_VERIFY_LOG' => $log )
+function ilove_pdf_verify_make_sample_pdf( $path ) {
+    $objects = array(
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n",
     );
 
-    if ( ! is_resource( $server ) ) {
-        ilove_pdf_verify_out( 'Could not start the local PHP server.', true );
+    $pdf     = "%PDF-1.4\n";
+    $offsets = array();
+    foreach ( $objects as $object ) {
+        $offsets[] = strlen( $pdf );
+        $pdf      .= $object;
     }
+
+    $xref_offset = strlen( $pdf );
+    $size        = count( $objects ) + 1;
+
+    $pdf .= "xref\n0 {$size}\n0000000000 65535 f \n";
+    foreach ( $offsets as $offset ) {
+        $pdf .= sprintf( "%010d 00000 n \n", $offset );
+    }
+    $pdf .= "trailer\n<< /Size {$size} /Root 1 0 R >>\nstartxref\n{$xref_offset}\n%%EOF";
+
+    file_put_contents( $path, $pdf ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+}
+
+/**
+ * Runs a REAL compress task against api.ilovepdf.com with the logged-in account's keys and
+ * reports the "v" sent plus the outcome of each lifecycle phase. Consumes one task from quota.
+ *
+ * @return array{v: string|null, started: bool, uploaded: bool, processed: bool, downloaded: bool, error: string|null}
+ */
+function ilove_pdf_verify_sdk_real_task() {
+    $result = array(
+        'v'          => null,
+        'download_v' => null,
+        'started'    => false,
+        'uploaded'   => false,
+        'processed'  => false,
+        'downloaded' => false,
+        'error'      => null,
+    );
+
+    $public_key  = User_Data::get_settings( User_Data::get_db_user_publickey_key(), '' );
+    $private_key = User_Data::get_settings( User_Data::get_db_user_privatekey_key(), '' );
+
+    if ( empty( $public_key ) || empty( $private_key ) ) {
+        $result['error'] = 'No iLovePDF project keys stored. Log in and select a project before running this check.';
+        return $result;
+    }
+
+    // iLovePDF detects the file by extension, so the temp file must end in .pdf.
+    $sample = (string) tempnam( get_temp_dir(), 'ilove-pdf-verify' ) . '.pdf';
+    ilove_pdf_verify_make_sample_pdf( $sample );
+
+    // A branded "v" on ANY processing step taints the task: start/upload/process return 200 but
+    // the API then refuses to serve the result at download. The whole task must run on the
+    // SDK-native "v", so force it for the entire lifecycle and restore the branded value after.
+    $branded = Ilovepdf::getClientVersion();
+    Ilovepdf::setClientVersion( null );
 
     try {
-        // Wait up to ~5s for the server to accept connections.
-        for ( $i = 0; $i < 50; $i++ ) {
-            $socket = @fsockopen( '127.0.0.1', $port ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-            if ( $socket ) {
-                fclose( $socket ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-                break;
-            }
-            usleep( 100000 );
-        }
+        // The constructor starts the task (makeStart = true): this is the real "start" request.
+        $task              = new CompressTask( $public_key, $private_key );
+        $result['v']       = Ilovepdf::getClientVersion();
+        $result['started'] = ! empty( $task->getTaskId() );
 
-        Ilovepdf::setStartServer( 'http://127.0.0.1:' . $port );
+        $task->setCompressionLevel( 'recommended' );
+        $task->addFile( $sample );
+        $result['uploaded'] = true;
 
-        // Dummy keys: the request only reaches the local server.
-        new CompressTask( 'project_public_verify', 'secret_key_verify_' . str_repeat( 'x', 32 ) );
+        $task->execute();
+        $result['processed'] = true;
+
+        // blob() performs the real download request and returns the bytes without writing to disk.
+        $output               = $task->blob();
+        $result['download_v'] = Ilovepdf::getClientVersion();
+        $result['downloaded'] = is_string( $output ) && '' !== $output;
     } catch ( Exception $e ) {
-        ilove_pdf_verify_out( 'SDK start request failed: ' . $e->getMessage() );
+        $result['error'] = get_class( $e ) . ': ' . $e->getMessage();
     } finally {
-        Ilovepdf::setStartServer( 'https://api.ilovepdf.com' );
-        proc_terminate( $server );
-        proc_close( $server );
+        Ilovepdf::setClientVersion( $branded );
+        wp_delete_file( $sample );
     }
 
-    $lines = file( $log, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES );
-    wp_delete_file( $log );
-
-    if ( empty( $lines ) ) {
-        return null;
-    }
-
-    $entry = json_decode( $lines[0], true );
-    parse_str( $entry['body'], $body );
-
-    return isset( $body['v'] ) ? (string) $body['v'] : null;
+    return $result;
 }
 
 $ilove_pdf_expected = 'ilovepdf-wp.' . ILOVE_PDF_VERSION;
@@ -196,11 +216,30 @@ $ilove_pdf_results[] = ilove_pdf_verify_check( 'Plugin header "Version"', $ilove
 $ilove_pdf_results[] = ilove_pdf_verify_check( 'README.txt "Stable tag"', $ilove_pdf_readme['stable'], ILOVE_PDF_VERSION );
 $ilove_pdf_results[] = ilove_pdf_verify_check( 'ILOVE_PDF_API_CLIENT_VERSION', ILOVE_PDF_API_CLIENT_VERSION, $ilove_pdf_expected );
 
-// 2. SDK patch applied and client version set (without the patch, getClientVersion() does not exist).
-$ilove_pdf_results[] = ilove_pdf_verify_check( 'Ilovepdf::getClientVersion()', Ilovepdf::getClientVersion(), $ilove_pdf_expected );
+// 2. The SDK client version is NOT branded at rest: getClientVersion() falls back to the native value.
+$ilove_pdf_results[] = ilove_pdf_verify_check( 'Ilovepdf::getClientVersion() (native, unbranded)', Ilovepdf::getClientVersion(), Ilovepdf::VERSION );
 
-// 3. SDK task request on the wire.
-$ilove_pdf_results[] = ilove_pdf_verify_check( 'SDK task start request "v"', ilove_pdf_verify_sdk_start_request(), $ilove_pdf_expected );
+// 3. SDK task against the REAL iLovePDF API (consumes one compress task from the account quota).
+$ilove_pdf_task = ilove_pdf_verify_sdk_real_task();
+
+if ( null !== $ilove_pdf_task['error'] ) {
+    ilove_pdf_verify_out( 'Real SDK task error: ' . $ilove_pdf_task['error'] );
+}
+
+ilove_pdf_verify_out(
+    sprintf(
+        'Real task lifecycle: start=%s upload=%s process=%s download=%s',
+        $ilove_pdf_task['started'] ? 'OK' : 'FAIL',
+        $ilove_pdf_task['uploaded'] ? 'OK' : 'FAIL',
+        $ilove_pdf_task['processed'] ? 'OK' : 'FAIL',
+        $ilove_pdf_task['downloaded'] ? 'OK' : 'FAIL'
+    )
+);
+ilove_pdf_verify_out( 'Task "v" used (native across the whole lifecycle): ' . var_export( $ilove_pdf_task['v'], true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
+
+// The whole processing task must use the SDK-native "v"; branding any step breaks the download.
+$ilove_pdf_results[] = ilove_pdf_verify_check( 'SDK task "v" is the SDK-native value', $ilove_pdf_task['v'], Ilovepdf::VERSION );
+$ilove_pdf_results[] = ilove_pdf_verify_check( 'Real task downloaded with native "v"', $ilove_pdf_task['downloaded'], true );
 
 // 4. Plugin requests to the user API. They require an administrator.
 $ilove_pdf_admins = get_users(
@@ -250,7 +289,9 @@ remove_filter( 'transient_' . User_Data::get_transient_key(), '__return_false' )
 ilove_pdf_verify_out( '' );
 
 if ( in_array( false, $ilove_pdf_results, true ) ) {
-    ilove_pdf_verify_out( 'FAILED: some requests do not carry the expected "v" parameter.', true );
+    ilove_pdf_verify_out( 'FAILED: some checks did not match the expected "v" split.', true );
 }
 
-ilove_pdf_verify_out( 'SUCCESS: all requests carry v=' . $ilove_pdf_expected );
+ilove_pdf_verify_out( 'SUCCESS: "v" is split correctly:' );
+ilove_pdf_verify_out( '  - register / login / account requests carry v=' . $ilove_pdf_expected );
+ilove_pdf_verify_out( '  - SDK processing tasks (start/upload/process/download) carry the SDK-native v=' . Ilovepdf::VERSION );
