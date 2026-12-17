@@ -52,9 +52,18 @@ class Tool_Watermark {
      */
     public function __construct() {
         add_action( 'wp_ajax_ilovepdf_action_watermark', array( $this, 'handler_action_watermark' ) );
+        add_action( 'wp_ajax_ilovepdf_status_watermark', array( $this, 'handler_status_watermark' ) );
         add_filter( 'bulk_actions-upload', array( $this, 'add_bulk_action' ) );
         add_filter( 'handle_bulk_actions-upload', array( $this, 'handle_bulk_action' ), 10, 3 );
         add_action( 'add_attachment', array( $this, 'handle_auto_watermark' ) );
+        add_action( 'load-upload.php', array( $this, 'reset_stale_rows' ) );
+        add_action( 'load-toplevel_page_ilovepdf-admin-page', array( $this, 'reset_stale_rows' ) );
+        add_action( 'load-ilovepdf_page_ipdf-compress-admin-page', array( $this, 'reset_stale_rows' ) );
+        add_action( 'load-ilovepdf_page_ipdf-watermark-admin-page', array( $this, 'reset_stale_rows' ) );
+        // Submenu pages under upload.php fire load-{page_hook}, not load-upload.php.
+        add_action( 'load-media_page_ipdf-media-optimization', array( $this, 'reset_stale_rows' ) );
+        // CHANGE-A: invalidate cached statistics whenever a new attachment is uploaded.
+        Watermark_Statistics::register_hooks();
     }
 
     /**
@@ -77,16 +86,10 @@ class Tool_Watermark {
      * @return void
      */
     public function handler_action_watermark() {
-        if ( ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'ilovepdf_action_watermark' ) ) {
-            wp_send_json_error( _x( 'Couldn\'t complete the request. Please refresh and try again.', 'Error message, invalid nonce code.', 'ilove-pdf' ), 401 );
-        }
-
-        if ( ! isset( $_POST['post_id'] ) ) {
-            wp_send_json_error( __( 'Could not process the request. Missing file ID.', 'ilove-pdf' ), 400 );
-        }
+        $post_id = $this->verify_request_or_die( 'ilovepdf_action_watermark' );
 
         try {
-            $watermark_process = $this->watermark_process( (int) $_POST['post_id'] );
+            $watermark_process = $this->watermark_process( $post_id );
 
             wp_send_json_success(
                 $watermark_process,
@@ -106,6 +109,85 @@ class Tool_Watermark {
     }
 
     /**
+     * Handle the read-only AJAX status check for a watermark job.
+     *
+     * Performs the same nonce, capability and ID checks as handler_action_watermark.
+     * Calls resolve_status() — a per-attachment stale check — and responds:
+     *   • HTTP 202 (in_process)   → job still in flight; client should keep polling.
+     *   • wp_send_json_success    → terminal success; data reconstructed from stored meta.
+     *   • wp_send_json_error      → terminal failure or never-processed.
+     *
+     * This handler MUST NOT call watermark_process() or any pipeline step.
+     *
+     * @since 3.0.0
+     * @return void
+     */
+    public function handler_status_watermark() {
+
+        $post_id = $this->verify_request_or_die( 'ilovepdf_action_watermark' );
+
+        $status = $this->resolve_status( $post_id, $this->db_key_status );
+
+        if ( 'in_process' === $status ) {
+            // HTTP 202: job is still in flight — client must keep polling.
+            // We use wp_send_json (not http_response_code + wp_die) because WP's
+            // _ajax_wp_die_handler silently rewrites a bare 500 to a 200 empty body.
+            wp_send_json( array( 'status' => 'in_process' ), 202 );
+        }
+
+        if ( 'ready' === $status ) {
+            $original_size   = 0;
+            $compressed_size = 0;
+
+            if ( Tool_Compress::is_file_compressed( $post_id ) ) {
+                $compress_metadata = get_post_meta( $post_id, Tool_Compress::get_db_key_process(), true );
+                if ( is_array( $compress_metadata ) && isset( $compress_metadata['original_size'] ) && isset( $compress_metadata['compressed_size'] ) ) {
+                    $original_size   = (int) $compress_metadata['original_size'];
+                    $compressed_size = (int) $compress_metadata['compressed_size'];
+                }
+            }
+
+            $file_name = basename( (string) get_attached_file( $post_id ) );
+            $message   = sprintf(
+                /* translators: %1$s The file name */
+                _x( 'Watermark applied successfully: %1$s', 'Watermark PDF: Success message.', 'ilove-pdf' ),
+                $file_name,
+            );
+
+            wp_send_json_success(
+                array(
+                    'error'       => false,
+                    'type_notice' => 'success',
+                    'message'     => $message,
+                    'data'        => array(
+                        'files_protected'     => Watermark_Statistics::get_protected_files(),
+                        'resume'              => Watermark_Statistics::get_resume(),
+                        'backup'              => true,
+                        'file_is_compressed'  => Tool_Compress::is_file_compressed( $post_id ),
+                        'compress_statistics' => array(
+                            'percentage'        => Tool_Compress::get_compressed_reabable_percentage( $original_size, $compressed_size ),
+                            'files_processed'   => Compress_Statistics::get_files_processed(),
+                            'average_reduction' => Compress_Statistics::get_average_reduction(),
+                            'space_saved'       => Compress_Statistics::get_space_saved(),
+                            'total_resume'      => Compress_Statistics::get_resume(),
+                            'original_size'     => $original_size,
+                            'compressed_size'   => $compressed_size,
+                        ),
+                    ),
+                )
+            );
+        }
+
+        // Status is 'error', '' (never-processed), or any unexpected value — terminal failure.
+        wp_send_json_error(
+            array(
+                'status'  => 'error',
+                'message' => __( 'The watermark could not be applied. Please try again.', 'ilove-pdf' ),
+            )
+        );
+    }
+
+    /**
      * Process the watermarking of a PDF file.
      *
      * This method applies the watermark to the specified PDF file, handling various settings and exceptions.
@@ -118,6 +200,11 @@ class Tool_Watermark {
      * @since 3.0.0
      */
     public function watermark_process( $post_id ) {
+        // Guarantee the job always runs to a terminal status even if the client disconnects
+        // mid-request (e.g. a proxy timeout). Covers both the AJAX path and the add_attachment
+        // auto-process hook since this is the shared choke point for both.
+        ignore_user_abort( true );
+
         $options   = Watermark_Settings::get_settings();
         $file_name = basename( get_attached_file( $post_id ) );
 
@@ -373,7 +460,10 @@ class Tool_Watermark {
     /**
      * Handle the bulk action for applying watermarks to selected files.
      *
-     * This method processes the selected files when the 'ilovepdf_watermark' action is triggered.
+     * Processing is now browser-driven via sequential per-file AJAX requests.
+     * This server-side handler is reached only when JavaScript did not intercept
+     * the form submit (e.g. JS disabled). It informs the user and returns without
+     * processing, ensuring the old memory-exhausting synchronous foreach never runs.
      *
      * @since 3.0.0
      * @param string $redirect_to The URL to redirect to after processing.
@@ -381,34 +471,35 @@ class Tool_Watermark {
      * @param array  $post_ids The IDs of the selected posts/files.
      * @return string Redirect URL.
      */
-    public function handle_bulk_action( $redirect_to, $doaction, $post_ids ) {
+    public function handle_bulk_action( $redirect_to, $doaction, $post_ids ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
 
         if ( 'ilovepdf_watermark' !== $doaction ) {
             return $redirect_to;
         }
 
-        if ( empty( $post_ids ) ) {
-            return $redirect_to;
-        }
+        // Processing is browser-driven (sequential per-file AJAX). This server path is reached
+        // only when JS did not intercept the submit (e.g. JS disabled) — never run the old
+        // all-at-once foreach, which is what exhausted memory. Inform the user instead.
+        Admin_Notice::add_notice(
+            __( 'Bulk PDF processing requires JavaScript. Please enable it and try again.', 'ilove-pdf' ),
+            'warning'
+        );
 
-        foreach ( $post_ids as $id ) {
-            try {
-                $process = $this->watermark_process( $id );
+        return $redirect_to;
+    }
 
-                Admin_Notice::add_notice(
-                    $process['message'],
-                    $process['type_notice'] ?? 'success',
-                );
-            } catch ( Exception $e ) {
-                Admin_Notice::add_notice(
-                    $e->getMessage(),
-                    'error',
-                );
-            }
-        }
-
-        wp_safe_redirect( $redirect_to );
-        exit;
+    /**
+     * Reset any orphaned 'in_process' watermark rows on eligible admin page loads.
+     *
+     * Delegates to Status_Process::reset_stale_in_process() with the watermark status key.
+     * Hooked on load-upload.php, the three plugin admin page-load actions and the media
+     * optimization page so the sweep runs only on screens where the watermark column appears,
+     * never on every admin request.
+     *
+     * @since 3.0.0
+     */
+    public function reset_stale_rows() {
+        $this->reset_stale_in_process( $this->db_key_status );
     }
 
     /**
