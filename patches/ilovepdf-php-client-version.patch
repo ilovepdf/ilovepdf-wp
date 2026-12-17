@@ -1,0 +1,119 @@
+diff --git a/src/Ilovepdf.php b/src/Ilovepdf.php
+index 4d17cb9..75314e0 100644
+--- a/src/Ilovepdf.php
++++ b/src/Ilovepdf.php
+@@ -55,6 +55,29 @@ class Ilovepdf
+ 
+     const VERSION = 'php.1.3.0';
+ 
++    /**
++     * @var string|null Client identifier sent as the "v" parameter. Null means VERSION.
++     */
++    private static $clientVersion = null;
++
++    /**
++     * Sets the client identifier sent as the "v" parameter on every request.
++     *
++     * @param string|null $clientVersion e.g. 'ilovepdf-wp.3.1.0'. Null restores the SDK default.
++     */
++    public static function setClientVersion(?string $clientVersion): void
++    {
++        self::$clientVersion = $clientVersion;
++    }
++
++    /**
++     * @return string The client identifier sent as the "v" parameter.
++     */
++    public static function getClientVersion(): string
++    {
++        return self::$clientVersion ?? self::VERSION;
++    }
++
+     /**
+      * @var string|null
+      */
+@@ -483,7 +506,7 @@ class Ilovepdf
+      */
+     private function getUpdatedInfo(): object
+     {
+-        $data = array('v' => self::VERSION);
++        $data = array('v' => self::getClientVersion());
+         $body = ['form_params' => $data];
+         $response = self::sendRequest('get', 'info', $body);
+         $this->info = json_decode($response->getBody());
+diff --git a/src/Task.php b/src/Task.php
+index fcee34a..c577488 100644
+--- a/src/Task.php
++++ b/src/Task.php
+@@ -157,7 +157,7 @@ class Task extends Ilovepdf
+         if ($this->tool == null) {
+             throw new StartException('Tool must be set');
+         }
+-        $data = ['v' => self::VERSION];
++        $data = ['v' => self::getClientVersion()];
+         $body = ['form_params' => $data];
+         $startPath = 'start/' . $this->tool;
+         if ($this->getRegion()) {
+@@ -187,7 +187,7 @@ class Task extends Ilovepdf
+     public function next(string $nextTool): self
+     {
+         $data = [
+-            'v' => self::VERSION,
++            'v' => self::getClientVersion(),
+             'task' => $this->getTaskId(),
+             'tool' => $nextTool
+         ];
+@@ -337,7 +337,7 @@ class Task extends Ilovepdf
+             'multipart' => [
+                 $this->getMultipartFileParam('file', $filePath),
+                 $this->getMultipartContentParam('task', $task),
+-                $this->getMultipartContentParam('v', self::VERSION)
++                $this->getMultipartContentParam('v', self::getClientVersion())
+             ],
+         ];
+         if (!is_null($extraParams)) {
+@@ -434,7 +434,7 @@ class Task extends Ilovepdf
+             'multipart' => [
+                 $this->getMultipartFileParam('cloud_file', $url),
+                 $this->getMultipartContentParam('task', $task),
+-                $this->getMultipartContentParam('v', self::VERSION)
++                $this->getMultipartContentParam('v', self::getClientVersion())
+             ],
+         ];
+         if ($bearerToken) {
+@@ -571,7 +571,7 @@ class Task extends Ilovepdf
+      */
+     private function downloadRequestData(string $task): ResponseInterface
+     {
+-        $data = array('v' => self::VERSION);
++        $data = array('v' => self::getClientVersion());
+         $body = ['form_params' => $data];
+         /** @psalm-suppress PossiblyNullOperand */
+         $response = parent::sendRequest('get', 'download/' . $task, $body);
+@@ -635,7 +635,7 @@ class Task extends Ilovepdf
+ 
+         $data = array_merge(
+             $this->__toArray(),
+-            ['task' => $this->task, 'files' => $this->files, 'v' => self::VERSION]
++            ['task' => $this->task, 'files' => $this->files, 'v' => self::getClientVersion()]
+         );
+ 
+         //clean unwanted vars to be sent
+@@ -705,7 +705,7 @@ class Task extends Ilovepdf
+         $this->validateTaskStarted();
+ 
+         if (($key = array_search($file, $this->files)) !== false) {
+-            $body = ['form_params' => ['task' => $this->getTaskId(), 'server_filename' => $file->server_filename, 'v' => self::VERSION]];
++            $body = ['form_params' => ['task' => $this->getTaskId(), 'server_filename' => $file->server_filename, 'v' => self::getClientVersion()]];
+             /** @psalm-suppress PossiblyNullOperand */
+             $this->sendRequest('delete', 'upload/' . $this->getTaskId() . '/' . $file->server_filename, $body);
+             unset($this->files[$key]);
+@@ -865,7 +865,7 @@ class Task extends Ilovepdf
+             'status' => $status,
+             'custom_int' => $customInt,
+             'page' => $page,
+-            'v' => self::VERSION,
++            'v' => self::getClientVersion(),
+             'secret_key' => $this->getSecretKey()
+         ];
+ 

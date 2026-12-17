@@ -190,7 +190,7 @@ class Files_List_Table extends WP_List_Table {
         switch ( $column_name ) {
             case 'file':
                 return sprintf(
-                    '<a href="%1$s">%2$s</a>',
+                    '<a href="%1$s"><span class="ilovepdf-media__filename">%2$s</span></a>',
                     esc_url( get_edit_post_link( $item['ID'] ) ),
                     esc_html( $item['file'] ),
                 );
@@ -245,6 +245,24 @@ class Files_List_Table extends WP_List_Table {
                 error_log( 'ilovepdf plugin -- File Media Table: ' . print_r( var_export( $item, true ), true ) ); //phpcs:ignore
                 return print_r( $item, true );//phpcs:ignore
         }
+    }
+
+    /**
+     * Render a single table row.
+     *
+     * Overrides WP_List_Table::single_row() to add id="post-{ID}" on the <tr>,
+     * matching the convention used by WP_Posts_List_Table and WP_Media_List_Table.
+     * This is required so that dev/js/bulk/index.js's updateRow() can locate the row
+     * via document.getElementById('post-' + id) after bulk processing completes.
+     *
+     * @param array $item The item data (associative array with at least an 'ID' key).
+     * @return void
+     * @since 3.0.0
+     */
+    public function single_row( $item ) {
+        echo '<tr id="post-' . absint( $item['ID'] ) . '">';
+        $this->single_row_columns( $item );
+        echo '</tr>';
     }
 
     /**
