@@ -1,14 +1,18 @@
-# Node/composer artifact files — built by CI from committed lockfiles, not committed
+# Node/composer artifact files
 node_modules/
-vendor/
-assets/build/
-dist/
+vendor/*
+!/vendor/autoload.php
+!/vendor/composer/
+!/vendor/ilovepdf/
+!/vendor/firebase/
+!/vendor/guzzlehttp/
+!/vendor/psr/
+!/vendor/ralouphie/
+!/vendor/symfony/
+composer.lock
+package-lock.json
 
 assets/**/*.map
-
-# Environment / secrets
-.env
-.env*
 
 # Compiled Java class files
 *.class

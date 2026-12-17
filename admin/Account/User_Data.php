@@ -275,7 +275,7 @@ class User_Data {
             $wordpress_id = DB_Handler::get_option( 'ilovepdf_wordpress_id' );
 
             $response = wp_remote_get(
-                add_query_arg( 'v', ILOVE_PDF_API_CLIENT_VERSION, User_Auth::$ilove_api_url . '/' . $user_id ),
+                User_Auth::$ilove_api_url . '/' . $user_id,
                 array(
                     'headers' => array( 'Authorization' => 'Bearer ' . $user_token ),
                 )
@@ -328,11 +328,23 @@ class User_Data {
             return true;
         }
 
-        foreach ( array( 'free', 'package', 'suscription' ) as $account_type ) {
-            $limit = self::get_credits( $account_type, 'limit' );
+        $user_credits = array(
+            'free'        => array(
+                'used'  => self::get_credits( 'free', 'used' ),
+                'limit' => self::get_credits( 'free', 'limit' ),
+            ),
+            'package'     => array(
+                'used'  => self::get_credits( 'package', 'used' ),
+                'limit' => self::get_credits( 'package', 'limit' ),
+            ),
+            'suscription' => array(
+                'used'  => self::get_credits( 'suscription', 'used' ),
+                'limit' => self::get_credits( 'suscription', 'limit' ),
+            ),
+        );
 
-            // A tier the user does not have reports 0/0, which is not "credits available".
-            if ( $limit > 0 && self::get_credits( $account_type, 'used' ) < $limit ) {
+        foreach ( $user_credits as $type => $credits ) {
+            if ( $credits['used'] < $credits['limit'] ) {
                 return true;
             }
         }
@@ -404,7 +416,7 @@ class User_Data {
                 _x( 'You do not have permission to edit these settings', 'Error message, user without permissions.', 'ilove-pdf' ),
                 'error',
             );
-
+            
             wp_safe_redirect( wp_get_referer() );
             exit;
         }
@@ -417,7 +429,7 @@ class User_Data {
         $user_token = self::get_settings( self::get_db_user_token_key(), '' );
 
         $response = wp_remote_get(
-            add_query_arg( 'v', ILOVE_PDF_API_CLIENT_VERSION, User_Auth::$ilove_api_url . '/' . $user_id ),
+            User_Auth::$ilove_api_url . '/' . $user_id,
             array(
                 'headers' => array( 'Authorization' => 'Bearer ' . $user_token ),
             )
