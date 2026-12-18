@@ -6,7 +6,7 @@ Author URI: https://www.ilovepdf.com/
 Contributors: iLovePDF
 Tags: compress, watermark, optimize, performance, pdf optimizer
 Requires at least: 6.1
-Tested up to: 6.9
+Tested up to: 7.2
 Stable tag: 3.1.0
 Requires PHP: 8.3
 License: GPLv2 or later
@@ -90,6 +90,7 @@ Improved
 * Raised minimum PHP requirement to 8.3; development and static analysis now target PHP 8.4.
 * Added PHPCompatibility and PHPCompatibilityWP rulesets to the coding standards.
 * Updated the iLovePDF PHP library and HTTP/JWT dependencies.
+* Confirmed compatibility with WordPress 7.2.
 
 = 3.0.7 =
 Security
