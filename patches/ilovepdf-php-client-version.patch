@@ -45,16 +45,16 @@ diff --git a/src/Task.php b/src/Task.php
 index fcee34a..c577488 100644
 --- a/src/Task.php
 +++ b/src/Task.php
-@@ -157,7 +157,7 @@ class Task extends Ilovepdf
+@@ -157,7 +157,6 @@
          if ($this->tool == null) {
              throw new StartException('Tool must be set');
          }
 -        $data = ['v' => self::VERSION];
-+        $data = ['v' => self::getClientVersion()];
-         $body = ['form_params' => $data];
+-        $body = ['form_params' => $data];
++        $body = ['query' => ['v' => self::getClientVersion()]];
          $startPath = 'start/' . $this->tool;
          if ($this->getRegion()) {
-@@ -187,7 +187,7 @@ class Task extends Ilovepdf
+@@ -187,7 +186,7 @@
      public function next(string $nextTool): self
      {
          $data = [
@@ -63,52 +63,61 @@ index fcee34a..c577488 100644
              'task' => $this->getTaskId(),
              'tool' => $nextTool
          ];
-@@ -337,7 +337,7 @@ class Task extends Ilovepdf
+@@ -337,7 +336,7 @@
              'multipart' => [
                  $this->getMultipartFileParam('file', $filePath),
                  $this->getMultipartContentParam('task', $task),
 -                $this->getMultipartContentParam('v', self::VERSION)
-+                $this->getMultipartContentParam('v', self::getClientVersion())
              ],
++            'query' => ['v' => self::getClientVersion()],
          ];
          if (!is_null($extraParams)) {
-@@ -434,7 +434,7 @@ class Task extends Ilovepdf
+@@ -434,7 +433,7 @@
              'multipart' => [
                  $this->getMultipartFileParam('cloud_file', $url),
                  $this->getMultipartContentParam('task', $task),
 -                $this->getMultipartContentParam('v', self::VERSION)
-+                $this->getMultipartContentParam('v', self::getClientVersion())
              ],
++            'query' => ['v' => self::getClientVersion()],
          ];
          if ($bearerToken) {
-@@ -571,7 +571,7 @@ class Task extends Ilovepdf
+@@ -571,7 +570,6 @@
       */
      private function downloadRequestData(string $task): ResponseInterface
      {
 -        $data = array('v' => self::VERSION);
-+        $data = array('v' => self::getClientVersion());
-         $body = ['form_params' => $data];
+-        $body = ['form_params' => $data];
++        $body = ['query' => ['v' => self::getClientVersion()]];
          /** @psalm-suppress PossiblyNullOperand */
          $response = parent::sendRequest('get', 'download/' . $task, $body);
-@@ -635,7 +635,7 @@ class Task extends Ilovepdf
+@@ -635,15 +633,15 @@
  
          $data = array_merge(
              $this->__toArray(),
 -            ['task' => $this->task, 'files' => $this->files, 'v' => self::VERSION]
-+            ['task' => $this->task, 'files' => $this->files, 'v' => self::getClientVersion()]
++            ['task' => $this->task, 'files' => $this->files]
          );
  
          //clean unwanted vars to be sent
-@@ -705,7 +705,7 @@ class Task extends Ilovepdf
-         $this->validateTaskStarted();
+         unset($data['timeoutLarge']);
+         unset($data['timeout']);
+         unset($data['timeDelay']);
  
+-        $body = ['form_params' => $data];
++        $body = ['form_params' => $data, 'query' => ['v' => self::getClientVersion()]];
+ 
+         //$response = parent::sendRequest('post', 'process', http_build_query($body, null, '&', PHP_QUERY_RFC3986));
+         $response = parent::sendRequest('post', 'process', $body);
+@@ -705,7 +703,7 @@
          if (($key = array_search($file, $this->files)) !== false) {
 -            $body = ['form_params' => ['task' => $this->getTaskId(), 'server_filename' => $file->server_filename, 'v' => self::VERSION]];
 +            $body = ['form_params' => ['task' => $this->getTaskId(), 'server_filename' => $file->server_filename, 'v' => self::getClientVersion()]];
              /** @psalm-suppress PossiblyNullOperand */
              $this->sendRequest('delete', 'upload/' . $this->getTaskId() . '/' . $file->server_filename, $body);
              unset($this->files[$key]);
-@@ -865,7 +865,7 @@ class Task extends Ilovepdf
+         }
+         return $this;
+@@ -865,7 +863,7 @@
              'status' => $status,
              'custom_int' => $customInt,
              'page' => $page,
