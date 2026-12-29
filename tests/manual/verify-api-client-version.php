@@ -1,12 +1,11 @@
 <?php
 /**
  * Manual check for IA209875-1549: the plugin version "v" (ILOVE_PDF_API_CLIENT_VERSION,
- * e.g. "ilovepdf-wp.3.1.0") must be sent ONLY where the iLovePDF API accepts it.
- *
- * The API accepts a custom "v" on the register / login / account requests, but NOT on the
- * SDK processing pipeline: branding "v" on a task is accepted by start/upload/process (200)
- * and then rejected at download ("We can't serve the download"). So the processing pipeline
- * must use the SDK-native "v" (Ilovepdf::VERSION, e.g. "php.1.3.0").
+ * e.g. "ilovepdf-wp.3.1.0") is now sent as a URL query param on ALL iLovePDF API requests,
+ * including the SDK processing pipeline (start/upload/process/download). The API accepts the
+ * branded "v" at every step — including download — so the full lifecycle succeeds with branding.
+ * ilove-pdf.php activates setClientVersion( ILOVE_PDF_API_CLIENT_VERSION ) at bootstrap, so
+ * Ilovepdf::getClientVersion() returns the branded value at rest.
  *
  * Usage, from the WordPress root (e.g. Local's "Open site shell"), with the plugin active:
  *
@@ -14,10 +13,10 @@
  *
  * SDK task check: makes a REAL round-trip to api.ilovepdf.com. It runs a full compress
  * lifecycle (start -> upload -> process -> download) on a generated blank 1-page PDF using
- * the logged-in account's project keys, forcing the SDK-native "v" for the whole task, and
- * asserts the real download succeeds. This CONSUMES ONE compress task from the account's
- * quota. Nothing is written to the Media Library: the sample PDF is a temp file and the
- * processed result is read in memory via blob().
+ * the logged-in account's project keys with the branded "v" active throughout, and asserts
+ * the real download succeeds. This CONSUMES ONE compress task from the account's quota.
+ * Nothing is written to the Media Library: the sample PDF is a temp file and the processed
+ * result is read in memory via blob().
  *
  * Register, login and account data: a pre_http_request filter records the outgoing request and
  * aborts it before the plugin stores anything or redirects, so these do NOT hit the real API.
@@ -144,7 +143,10 @@ function ilove_pdf_verify_make_sample_pdf( $path ) {
  * Runs a REAL compress task against api.ilovepdf.com with the logged-in account's keys and
  * reports the "v" sent plus the outcome of each lifecycle phase. Consumes one task from quota.
  *
- * @return array{v: string|null, started: bool, uploaded: bool, processed: bool, downloaded: bool, error: string|null}
+ * The task runs with the branded "v" that bootstrap activated via setClientVersion(); the API
+ * now accepts it as a URL query param on start/upload/process/download, so download succeeds.
+ *
+ * @return array{v: string|null, started: bool, uploaded: bool, processed: bool, downloaded: bool, download_v: string|null, error: string|null}
  */
 function ilove_pdf_verify_sdk_real_task() {
     $result = array(
@@ -169,14 +171,9 @@ function ilove_pdf_verify_sdk_real_task() {
     $sample = (string) tempnam( get_temp_dir(), 'ilove-pdf-verify' ) . '.pdf';
     ilove_pdf_verify_make_sample_pdf( $sample );
 
-    // A branded "v" on ANY processing step taints the task: start/upload/process return 200 but
-    // the API then refuses to serve the result at download. The whole task must run on the
-    // SDK-native "v", so force it for the entire lifecycle and restore the branded value after.
-    $branded = Ilovepdf::getClientVersion();
-    Ilovepdf::setClientVersion( null );
-
     try {
         // The constructor starts the task (makeStart = true): this is the real "start" request.
+        // Bootstrap set the branded "v" via setClientVersion(); it is active for the full lifecycle.
         $task              = new CompressTask( $public_key, $private_key );
         $result['v']       = Ilovepdf::getClientVersion();
         $result['started'] = ! empty( $task->getTaskId() );
@@ -195,7 +192,6 @@ function ilove_pdf_verify_sdk_real_task() {
     } catch ( Exception $e ) {
         $result['error'] = get_class( $e ) . ': ' . $e->getMessage();
     } finally {
-        Ilovepdf::setClientVersion( $branded );
         wp_delete_file( $sample );
     }
 
@@ -216,8 +212,9 @@ $ilove_pdf_results[] = ilove_pdf_verify_check( 'Plugin header "Version"', $ilove
 $ilove_pdf_results[] = ilove_pdf_verify_check( 'README.txt "Stable tag"', $ilove_pdf_readme['stable'], ILOVE_PDF_VERSION );
 $ilove_pdf_results[] = ilove_pdf_verify_check( 'ILOVE_PDF_API_CLIENT_VERSION', ILOVE_PDF_API_CLIENT_VERSION, $ilove_pdf_expected );
 
-// 2. The SDK client version is NOT branded at rest: getClientVersion() falls back to the native value.
-$ilove_pdf_results[] = ilove_pdf_verify_check( 'Ilovepdf::getClientVersion() (native, unbranded)', Ilovepdf::getClientVersion(), Ilovepdf::VERSION );
+// 2. The SDK client version IS branded at rest: bootstrap activates setClientVersion() so
+// getClientVersion() returns the branded value, not the SDK-native fallback.
+$ilove_pdf_results[] = ilove_pdf_verify_check( 'Ilovepdf::getClientVersion() (branded, active at bootstrap)', Ilovepdf::getClientVersion(), $ilove_pdf_expected );
 
 // 3. SDK task against the REAL iLovePDF API (consumes one compress task from the account quota).
 $ilove_pdf_task = ilove_pdf_verify_sdk_real_task();
@@ -235,11 +232,13 @@ ilove_pdf_verify_out(
         $ilove_pdf_task['downloaded'] ? 'OK' : 'FAIL'
     )
 );
-ilove_pdf_verify_out( 'Task "v" used (native across the whole lifecycle): ' . var_export( $ilove_pdf_task['v'], true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
+ilove_pdf_verify_out( 'Task "v" used (branded as query param across start/upload/process/download): ' . var_export( $ilove_pdf_task['v'], true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
 
-// The whole processing task must use the SDK-native "v"; branding any step breaks the download.
-$ilove_pdf_results[] = ilove_pdf_verify_check( 'SDK task "v" is the SDK-native value', $ilove_pdf_task['v'], Ilovepdf::VERSION );
-$ilove_pdf_results[] = ilove_pdf_verify_check( 'Real task downloaded with native "v"', $ilove_pdf_task['downloaded'], true );
+// The processing task uses the branded "v" as a URL query param on all four steps; the API
+// accepts it at download, so the full lifecycle succeeds with the branded value active.
+$ilove_pdf_results[] = ilove_pdf_verify_check( 'SDK task "v" is the branded value', $ilove_pdf_task['v'], $ilove_pdf_expected );
+$ilove_pdf_results[] = ilove_pdf_verify_check( 'Real task downloaded with branded "v"', $ilove_pdf_task['downloaded'], true );
+$ilove_pdf_results[] = ilove_pdf_verify_check( 'Download-time "v" is the branded value', $ilove_pdf_task['download_v'], $ilove_pdf_expected );
 
 // 4. Plugin requests to the user API. They require an administrator.
 $ilove_pdf_admins = get_users(
@@ -292,6 +291,6 @@ if ( in_array( false, $ilove_pdf_results, true ) ) {
     ilove_pdf_verify_out( 'FAILED: some checks did not match the expected "v" split.', true );
 }
 
-ilove_pdf_verify_out( 'SUCCESS: "v" is split correctly:' );
+ilove_pdf_verify_out( 'SUCCESS: "v" is sent correctly across all requests:' );
 ilove_pdf_verify_out( '  - register / login / account requests carry v=' . $ilove_pdf_expected );
-ilove_pdf_verify_out( '  - SDK processing tasks (start/upload/process/download) carry the SDK-native v=' . Ilovepdf::VERSION );
+ilove_pdf_verify_out( '  - SDK processing pipeline (start/upload/process/download) carries v=' . $ilove_pdf_expected . ' as a URL query param, accepted through download' );
